@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>테트리스 클래식</title>
+    <style>
+        :root {
+            --bg-color: #1a1a2e;
+            --grid-color: #16213e;
+            --text-color: #e94560;
+            --block-border: rgba(255, 255, 255, 0.1);
+        }
+
+        body {
+            background-color: var(--bg-color);
+            color: #fff;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            margin: 0;
+            overflow: hidden;
+            touch-action: none;
+        }
+
+        .game-wrapper {
+            display: flex;
+            gap: 20px;
+            padding: 20px;
+            background: rgba(255, 255, 255, 0.05);
+            border-radius: 15px;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+        }
+
+        #game-board {
+            border: 4px solid var(--text-color);
+            background-color: var(--grid-color);
+            display: grid;
+            grid-template-rows: repeat(20, 30px);
+            grid-template-columns: repeat(10, 30px);
+            gap: 1px;
+        }
+
+        .cell {
+            width: 30px;
+            height: 30px;
+            background-color: rgba(255, 255, 255, 0.02);
+            box-sizing: border-box;
+            border: 1px solid var(--block-border);
+        }
+
+        /* 테트로미노 색상 */
+        .I { background-color: #00f0f0; box-shadow: inset 0 0 10px rgba(0,0,0,0.3); }
+        .J { background-color: #0000f0; box-shadow: inset 0 0 10px rgba(0,0,0,0.3); }
+        .L { background-color: #f0a000; box-shadow: inset 0 0 10px rgba(0,0,0,0.3); }
+        .O { background-color: #f0f000; box-shadow: inset 0 0 10px rgba(0,0,0,0.3); }
+        .S { background-color: #00f000; box-shadow: inset 0 0 10px rgba(0,0,0,0.3); }
+        .T { background-color: #a000f0; box-shadow: inset 0 0 10px rgba(0,0,0,0.3); }
+        .Z { background-color: #f00000; box-shadow: inset 0 0 10px rgba(0,0,0,0.3); }
+
+        .side-panel {
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            min-width: 120px;
+        }
+
+        .info-box {
+            background: rgba(0, 0, 0, 0.3);
+            padding: 15px;
+            border-radius: 10px;
+            text-align: center;
+        }
+
+        .info-label {
+            font-size: 0.8rem;
+            color: #aaa;
+            margin-bottom: 5px;
+        }
+
+        .info-value {
+            font-size: 1.5rem;
+            font-weight: bold;
+            color: var(--text-color);
+        }
+
+        .controls-hint {
+            font-size: 0.7rem;
+            color: #888;
+            margin-top: 20px;
+            line-height: 1.6;
+        }
+
+        #message-overlay {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.8);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 10;
+            display: none;
+        }
+
+        button {
+            padding: 10px 25px;
+            font-size: 1rem;
+            background: var(--text-color);
+            color: white;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            margin-top: 15px;
+            transition: transform 0.1s;
+        }
+
+        button:active { transform: scale(0.95); }
+
+        @media (max-width: 500px) {
+            .game-wrapper { flex-direction: column; }
+            #game-board {
+                grid-template-rows: repeat(20, 25px);
+                grid-template-columns: repeat(10, 25px);
+            }
+            .cell { width: 25px; height: 25px; }
+        }
+    </style>
+</head>
+<body>
+
+    <div class="game-wrapper">
+        <div id="game-board"></div>
+        
+        <div class="side-panel">
+            <div class="info-box">
+                <div class="info-label">SCORE</div>
+                <div id="score" class="info-value">0</div>
+            </div>
+            
+            <div class="info-box">
+                <div class="info-label">LINES</div>
+                <div id="lines" class="info-value">0</div>
+            </div>
+
+            <div class="controls-hint">
+                ← → : 이동<br>
+                ↑ : 회전<br>
+                ↓ : 빠른 하강<br>
+                Space : 즉시 하강
+            </div>
+            
+            <button onclick="startGame()">새 게임</button>
+        </div>
+    </div>
+
+    <div id="message-overlay">
+        <h1 id="overlay-title">TETRIS</h1>
+        <p id="final-score"></p>
+        <button onclick="startGame()">다시 시작</button>
+    </div>
+
+    <script>
+        const BOARD_WIDTH = 10;
+        const BOARD_HEIGHT = 20;
+        const boardElement = document.getElementById('game-board');
+        const scoreDisplay = document.getElementById('score');
+        const linesDisplay = document.getElementById('lines');
+        const overlay = document.getElementById('message-overlay');
+        
+        let board = [];
+        let score = 0;
+        let linesCleared = 0;
+        let gameInterval;
+        let isPaused = false;
+
+        // 테트로미노 정의
+        const SHAPES = {
+            I: [[1, 1, 1, 1]],
+            J: [[1, 0, 0], [1, 1, 1]],
+            L: [[0, 0, 1], [1, 1, 1]],
+            O: [[1, 1], [1, 1]],
+            S: [[0, 1, 1], [1, 1, 0]],
+            T: [[0, 1, 0], [1, 1, 1]],
+            Z: [[1, 1, 0], [0, 1, 1]]
+        };
+
+        const COLORS = ['I', 'J', 'L', 'O', 'S', 'T', 'Z'];
+
+        let currentPiece = null;
+
+        // 초기 보드 생성
+        function createBoard() {
+            boardElement.innerHTML = '';
+            board = Array.from({ length: BOARD_HEIGHT }, () => Array(BOARD_WIDTH).fill(0));
+            for (let i = 0; i < BOARD_HEIGHT * BOARD_WIDTH; i++) {
+                const cell = document.createElement('div');
+                cell.classList.add('cell');
+                boardElement.appendChild(cell);
+            }
+        }
+
+        // 보드 렌더링
+        function draw() {
+            const cells = document.querySelectorAll('.cell');
+            cells.forEach((cell, index) => {
+                const y = Math.floor(index / BOARD_WIDTH);
+                const x = index % BOARD_WIDTH;
+                cell.className = 'cell';
+                if (board[y][x]) {
+                    cell.classList.add(board[y][x]);
+                }
+            });
+
+            if (currentPiece) {
+                currentPiece.shape.forEach((row, y) => {
+                    row.forEach((value, x) => {
+                        if (value) {
+                            const boardY = currentPiece.y + y;
+                            const boardX = currentPiece.x + x;
+                            if (boardY >= 0) {
+                                const index = boardY * BOARD_WIDTH + boardX;
+                                cells[index].classList.add(currentPiece.type);
+                            }
+                        }
+                    });
+                });
+            }
+        }
+
+        // 새로운 조각 생성
+        function spawnPiece() {
+            const type = COLORS[Math.floor(Math.random() * COLORS.length)];
+            const shape = SHAPES[type];
+            currentPiece = {
+                type,
+                shape,
+                x: Math.floor(BOARD_WIDTH / 2) - Math.floor(shape[0].length / 2),
+                y: 0
+            };
+
+            if (checkCollision()) {
+                gameOver();
+            }
+        }
+
+        // 충돌 체크
+        function checkCollision(nextX = currentPiece.x, nextY = currentPiece.y, nextShape = currentPiece.shape) {
+            for (let y = 0; y < nextShape.length; y++) {
+                for (let x = 0; x < nextShape[y].length; x++) {
+                    if (nextShape[y][x]) {
+                        const newX = nextX + x;
+                        const newY = nextY + y;
+                        if (newX < 0 || newX >= BOARD_WIDTH || newY >= BOARD_HEIGHT || (newY >= 0 && board[newY][newX])) {
+                            return true;
+                        }
+                    }
+                }
+            }
+            return false;
+        }
+
+        // 회전
+        function rotate() {
+            const newShape = currentPiece.shape[0].map((_, i) =>
+                currentPiece.shape.map(row => row[i]).reverse()
+            );
+            if (!checkCollision(currentPiece.x, currentPiece.y, newShape)) {
+                currentPiece.shape = newShape;
+            }
+        }
+
+        // 조각 고정 및 라인 삭제
+        function lockPiece() {
+            currentPiece.shape.forEach((row, y) => {
+                row.forEach((value, x) => {
+                    if (value) {
+                        const boardY = currentPiece.y + y;
+                        const boardX = currentPiece.x + x;
+                        if (boardY >= 0) board[boardY][boardX] = currentPiece.type;
+                    }
+                });
+            });
+
+            clearLines();
+            spawnPiece();
+        }
+
+        function clearLines() {
+            let linesThisTurn = 0;
+            for (let y = BOARD_HEIGHT - 1; y >= 0; y--) {
+                if (board[y].every(cell => cell !== 0)) {
+                    board.splice(y, 1);
+                    board.unshift(Array(BOARD_WIDTH).fill(0));
+                    linesThisTurn++;
+                    y++; // 같은 줄 다시 체크
+                }
+            }
+            if (linesThisTurn > 0) {
+                linesCleared += linesThisTurn;
+                score += [0, 100, 300, 500, 800][linesThisTurn];
+                scoreDisplay.innerText = score;
+                linesDisplay.innerText = linesCleared;
+            }
+        }
+
+        // 이동
+        function move(dirX, dirY) {
+            if (!checkCollision(currentPiece.x + dirX, currentPiece.y + dirY)) {
+                currentPiece.x += dirX;
+                currentPiece.y += dirY;
+                draw();
+                return true;
+            }
+            if (dirY > 0) {
+                lockPiece();
+            }
+            return false;
+        }
+
+        function drop() {
+            while (move(0, 1));
+        }
+
+        function gameOver() {
+            clearInterval(gameInterval);
+            document.getElementById('overlay-title').innerText = "GAME OVER";
+            document.getElementById('final-score').innerText = `최종 점수: ${score}`;
+            overlay.style.display = 'flex';
+        }
+
+        function startGame() {
+            clearInterval(gameInterval);
+            createBoard();
+            score = 0;
+            linesCleared = 0;
+            scoreDisplay.innerText = '0';
+            linesDisplay.innerText = '0';
+            overlay.style.display = 'none';
+            spawnPiece();
+            draw();
+            gameInterval = setInterval(() => {
+                move(0, 1);
+                draw();
+            }, 800);
+        }
+
+        // 키보드 이벤트
+        document.addEventListener('keydown', e => {
+            if (!currentPiece || overlay.style.display === 'flex') return;
+
+            switch (e.key) {
+                case 'ArrowLeft': move(-1, 0); break;
+                case 'ArrowRight': move(1, 0); break;
+                case 'ArrowDown': move(0, 1); break;
+                case 'ArrowUp': rotate(); break;
+                case ' ': drop(); break;
+            }
+            draw();
+        });
+
+        // 초기 실행
+        createBoard();
+    </script>
+</body>
+</html>
